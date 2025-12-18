@@ -1,0 +1,66 @@
+import fs from 'fs';
+import path from 'path';
+
+import { Injectable } from '@nestjs/common';
+import c from 'common/constants';
+import { UnprocessableEntryException } from 'common/exceptions';
+import { Response } from 'common/models';
+import dayjs from 'dayjs';
+import { VideoTranscriptionRequest } from 'services/video/requests';
+import YTDlpWrap from 'yt-dlp-wrap';
+
+@Injectable()
+export default class VideoTrasncripService {
+  private ytdlp: YTDlpWrap;
+
+  constructor() {
+    this.ytdlp = new YTDlpWrap();
+  }
+
+  private async srtToText(srt) {
+    return srt
+      .split('\n')
+      .filter((l) => !/^\d+$/.test(l))
+      .filter((l) => !/^\d{2}:\d{2}:\d{2}/.test(l))
+      .filter(Boolean)
+      .join(' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  public async transcribeVideo(
+    payload: VideoTranscriptionRequest,
+  ): Promise<Response> {
+    try {
+      const url =
+        payload?.videoUrl ??
+        `https://www.youtube.com/watch?v=${payload?.videoId}`;
+
+      const fileName = `${dayjs().unix()}-${payload.id}-${payload?.videoId}`;
+
+      await this.ytdlp.execPromise([
+        url,
+        '--skip-download',
+        '--write-auto-sub',
+        '--write-subs',
+        '--sub-lang',
+        'en',
+        '--convert-subs',
+        'srt',
+        '-o',
+        path.join(c.OUTPUT_DIR, `${fileName}.%(ext)s`),
+      ]);
+
+      const srtPath = path.join(c.OUTPUT_DIR, `${fileName}.en.srt`);
+
+      if (!fs.existsSync(srtPath))
+        throw new UnprocessableEntryException('Transcription not available');
+
+      const transcript = await this.srtToText(fs.readFileSync(srtPath, 'utf8'));
+
+      return { data: { ...payload, transcript } };
+    } catch (err) {
+      throw new UnprocessableEntryException(err.message);
+    }
+  }
+}
