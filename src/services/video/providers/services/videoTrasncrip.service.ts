@@ -14,7 +14,10 @@ export default class VideoTrasncripService {
   private ytdlp: YTDlpWrap;
 
   constructor() {
-    this.ytdlp = new YTDlpWrap();
+    this.ytdlp =
+      process.env.APP_ENV === 'DEV'
+        ? new YTDlpWrap()
+        : new YTDlpWrap('/usr/local/bin/yt-dlp');
   }
 
   private async parseSubtitles(str: string): Promise<Record<string, any>[]> {
@@ -69,14 +72,33 @@ export default class VideoTrasncripService {
 
       await this.ytdlp.execPromise([
         url,
-        '--skip-download',
-        '--write-auto-sub',
-        '--write-subs',
-        '--sub-lang',
-        'en',
-        '--convert-subs',
-        'srt',
-        '-o',
+        ...(process.env.APP_ENV === 'DEV'
+          ? [
+              '--skip-download',
+              '--write-auto-sub',
+              '--write-subs',
+              '--sub-lang',
+              'en',
+              '--convert-subs',
+              'srt',
+              '-o',
+            ]
+          : [
+              '--js-runtimes',
+              'deno',
+              '--cookies',
+              '/home/ec2-user/cookies.txt',
+
+              '--skip-download',
+              '--write-auto-sub',
+              '--write-subs',
+              '--sub-lang',
+              'en',
+              '--convert-subs',
+              'srt',
+
+              '-o',
+            ]),
         path.join(c.OUTPUT_DIR, `${fileName}.%(ext)s`),
       ]);
 
@@ -89,7 +111,7 @@ export default class VideoTrasncripService {
         data: {
           ...payload,
           content: await this.srtToText(fs.readFileSync(srtPath, 'utf8')),
-          transcrip: await this.parseSubtitles(
+          transcript: await this.parseSubtitles(
             fs.readFileSync(srtPath, 'utf8'),
           ),
         },
