@@ -10,7 +10,9 @@ import { VideoTranscriptionRequest } from 'services/video/requests';
 
 @Injectable()
 export default class VideoDownloadService {
-  private readonly ytDlpBin = '/usr/local/bin/yt-dlp';
+  private readonly downloadScript = path.resolve(
+    'src/files/init.downloadAudio.sh',
+  );
 
   constructor() {
     // Ensure output directory exists
@@ -20,7 +22,7 @@ export default class VideoDownloadService {
   }
 
   /**
-   * Download AUDIO ONLY (Whisper-ready)
+   * Download AUDIO ONLY (Whisper-ready) via bash script
    */
   async downloadAudio(
     payload: VideoTranscriptionRequest,
@@ -28,24 +30,12 @@ export default class VideoDownloadService {
     const url =
       payload.videoUrl ?? `https://www.youtube.com/watch?v=${payload.videoId}`;
 
-    // eslint-disable-next-line max-len
-    const fileBase = `${dayjs().unix()}-${payload.id}${payload.videoId ? `-${payload.videoId}` : ''}`;
-
-    const outputTemplate = path.join(c.OUTPUT_DIR, `${fileBase}.%(ext)s`);
+    const fileBase = `${dayjs().unix()}-${payload.id}${
+      payload.videoId ? `-${payload.videoId}` : ''
+    }`;
 
     try {
-      await this.execYtDlp([
-        '-f',
-        'bestaudio',
-        '--extract-audio',
-        '--audio-format',
-        'mp3',
-        '--audio-quality',
-        '0',
-        '-o',
-        outputTemplate,
-        url,
-      ]);
+      await this.execDownloadScript(url, c.OUTPUT_DIR, fileBase);
 
       const audioPath = path.join(c.OUTPUT_DIR, `${fileBase}.mp3`);
 
@@ -60,51 +50,21 @@ export default class VideoDownloadService {
   }
 
   /**
-   * Download FULL VIDEO (optional)
+   * Execute bash download script
    */
-  async downloadVideo(videoUrl: string): Promise<{ filePath: string }> {
-    const fileBase = `${dayjs().unix()}`;
-    const outputTemplate = path.join(c.OUTPUT_DIR, `${fileBase}.%(ext)s`);
-
-    try {
-      await this.execYtDlp([
-        '-f',
-        'bestvideo*+bestaudio/best',
-        '--merge-output-format',
-        'mp4',
-        '-o',
-        outputTemplate,
-        videoUrl,
-      ]);
-
-      const files = fs
-        .readdirSync(c.OUTPUT_DIR)
-        .filter((f) => f.startsWith(fileBase));
-
-      if (!files.length) {
-        throw new Error('Video download failed');
-      }
-
-      return {
-        filePath: path.join(c.OUTPUT_DIR, files[0]),
-      };
-    } catch (err) {
-      throw new UnprocessableEntryException(err.message);
-    }
-  }
-
-  /**
-   * Low-level yt-dlp executor
-   */
-  private execYtDlp(args: string[]): Promise<void> {
+  private execDownloadScript(
+    videoUrl: string,
+    outputDir: string,
+    fileBase: string,
+  ): Promise<void> {
     return new Promise((resolve, reject) => {
       execFile(
-        this.ytDlpBin,
-        args,
+        this.downloadScript,
+        [videoUrl, outputDir, fileBase],
         {
           env: {
             ...process.env,
-            PATH: '/usr/local/bin:/usr/bin:/bin',
+            PATH: '/home/ec2-user/.deno/bin:/usr/local/bin:/usr/bin:/bin',
           },
           maxBuffer: 10 * 1024 * 1024,
         },
