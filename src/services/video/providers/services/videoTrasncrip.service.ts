@@ -169,7 +169,7 @@ export default class VideoTranscriptService {
     /* 2️⃣ Browser fallback */
     try {
       const transcript = await this.browserTranscript.extractTranscript(
-        payload.videoId,
+        payload.videoId as string,
       );
 
       if (!transcript || transcript.length === 0) {
