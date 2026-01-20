@@ -8,21 +8,14 @@ export default class BrowserTranscriptService {
 
   async extractTranscript(videoId: string) {
     const context = await this.browserService.getContext();
-    if (!context) {
-      throw new Error('Browser context not initialized');
-    }
-
     const page = await context.newPage();
-    if (!page) {
-      throw new Error('Failed to create browser page');
-    }
 
     try {
-      await page.goto(`https://www.youtube.com/watch?v=${videoId}`, {
-        waitUntil: 'networkidle',
-      });
+      const url = `https://www.youtube.com/watch?v=${videoId}`;
 
-      // Safe transcript open (robust)
+      await page.goto(url, { waitUntil: 'domcontentloaded' });
+      await page.setViewportSize({ width: 1366, height: 900 });
+      await page.waitForTimeout(1500);
       await this.openTranscript(page);
 
       await page.waitForSelector('ytd-transcript-segment-renderer', {
@@ -43,38 +36,41 @@ export default class BrowserTranscriptService {
       await page.close();
     }
   }
-
   /* ---------- Robust transcript opener ---------- */
 
   private async openTranscript(page) {
-    // Already open?
-    if (await page.$('ytd-transcript-renderer')) return;
+    // 1️⃣ If transcript already exists, stop
+    const existing = await page.$('ytd-transcript-renderer');
+    if (existing) return;
 
-    // Direct button
-    const direct = await page.$(
+    // 2️⃣ Try direct visible "Show transcript" button
+    const directBtn = await page.$(
       'tp-yt-paper-button:has-text("Show transcript")',
     );
-    if (direct) {
-      await direct.click();
+
+    if (directBtn && (await directBtn.isVisible())) {
+      await directBtn.click({ timeout: 5000 });
       return;
     }
 
-    // Overflow menu
-    const menu =
-      (await page.$('button[aria-label*="More"]')) ||
-      (await page.$('ytd-menu-renderer button'));
+    // 3️⃣ Try overflow menu ONLY if visible
+    const menuBtn = await page.$('button[aria-label*="More"]');
 
-    if (menu) {
-      await menu.click();
+    if (menuBtn && (await menuBtn.isVisible())) {
+      await menuBtn.click({ timeout: 5000 });
       await page.waitForTimeout(500);
 
-      const item = await page.$('tp-yt-paper-item:has-text("Show transcript")');
-      if (item) {
-        await item.click();
-        return;
+      const items = await page.$$('tp-yt-paper-item');
+      for (const item of items) {
+        const text = (await item.textContent())?.toLowerCase();
+        if (text?.includes('transcript') && (await item.isVisible())) {
+          await item.click({ timeout: 5000 });
+          return;
+        }
       }
     }
 
+    // 4️⃣ STOP here — transcript not available via UI
     throw new Error('Transcript UI not available');
   }
 }

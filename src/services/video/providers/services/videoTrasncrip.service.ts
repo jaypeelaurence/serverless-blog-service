@@ -147,7 +147,8 @@ export default class VideoTranscriptService {
     const url =
       payload.videoUrl ?? `https://www.youtube.com/watch?v=${payload.videoId}`;
 
-    const fileBase = `${dayjs().unix()}-${payload.id}-${payload.videoId}`;
+    // eslint-disable-next-line max-len
+    const fileBase = `${dayjs().unix()}-${payload.id}${payload.videoId ? `-${payload.videoId}` : ''}`;
 
     /* 1️⃣ Try yt-dlp */
     try {
