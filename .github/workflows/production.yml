@@ -21,7 +21,7 @@ jobs:
     - name: Deploy to EC2
       env:
         LEAPIFY_ENV: ${{ vars.ABT_PROD_ENV }}
-        APP_DIR: /var/www/app/leapify-service
+        APP_DIR: /var/www/app/bnre-service-v2
       run: |
         ssh -o StrictHostKeyChecking=no ec2-user@ec2-35-162-236-63.us-west-2.compute.amazonaws.com 'bash -se' << EOF
           set -euo pipefail
