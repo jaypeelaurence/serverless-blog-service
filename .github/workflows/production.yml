@@ -20,14 +20,14 @@ jobs:
 
     - name: Deploy to EC2
       env:
-        LEAPIFY_ENV: ${{ vars.ABT_PROD_ENV }}
+        ABT_ENV: ${{ vars.ABT_PROD_ENV }}
         APP_DIR: /var/www/app/bnre-service-v2
       run: |
         ssh -o StrictHostKeyChecking=no ec2-user@ec2-35-162-236-63.us-west-2.compute.amazonaws.com 'bash -se' << EOF
           set -euo pipefail
           export APP_DIR="$APP_DIR"
-          export LEAPIFY_ENV="$LEAPIFY_ENV"
-          echo "\$LEAPIFY_ENV" | base64 -d > \$APP_DIR/.env
+          export ABT_ENV="$ABT_ENV"
+          echo "\$ABT_ENV" | base64 -d > \$APP_DIR/.env
           cd \$APP_DIR
           git fetch --depth=1 origin master
           git reset --hard origin/master
@@ -35,5 +35,4 @@ jobs:
           npm ci
           npm run build
           pm2 reload all --update-env
-          npm run migrate:up
         EOF
