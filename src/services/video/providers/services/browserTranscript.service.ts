@@ -6,27 +6,16 @@ import BrowserService from './browser.service';
 export default class BrowserTranscriptService {
   constructor(private readonly browser: BrowserService) {}
 
-  async extractTranscript(videoId: string) {
-    const context = await this.browser.getContext();
-    const page = await context.newPage();
-
-    await page.goto(`https://www.youtube.com/watch?v=${videoId}`, {
-      waitUntil: 'networkidle',
+  async extractTranscript(page) {
+    await page.waitForSelector('ytd-transcript-segment-renderer', {
+      timeout: 10000,
     });
 
-    await page.click('button[aria-label="More actions"]');
-    await page.click('text=Show transcript');
-
-    const transcript = await page.$$eval(
-      'ytd-transcript-segment-renderer',
-      (nodes) =>
-        nodes.map((n) => ({
-          time: n.querySelector('.segment-timestamp')?.textContent,
-          text: n.querySelector('.segment-text')?.textContent,
-        })),
+    return page.$$eval('ytd-transcript-segment-renderer', (nodes) =>
+      nodes.map((n) => ({
+        time: n.querySelector('.segment-timestamp')?.textContent?.trim(),
+        text: n.querySelector('.segment-text')?.textContent?.trim(),
+      })),
     );
-
-    await page.close();
-    return transcript;
   }
 }

@@ -48,7 +48,6 @@ export default class VideoTranscriptService {
 
     await this.ytdlp.execPromise([
       url,
-
       ...(this.isDev
         ? [
             '--skip-download',
@@ -64,7 +63,6 @@ export default class VideoTranscriptService {
             'deno',
             '--cookies',
             '/home/ec2-user/cookies.txt',
-
             '--skip-download',
             '--write-auto-sub',
             '--write-subs',
@@ -73,7 +71,6 @@ export default class VideoTranscriptService {
             '--convert-subs',
             'srt',
           ]),
-
       '-o',
       outputTemplate,
     ]);
@@ -128,14 +125,15 @@ export default class VideoTranscriptService {
 
   private buildResponse(
     payload: VideoTranscriptionRequest,
-    srt: string,
+    transcript: any[],
+    content: string,
     source: 'yt-dlp' | 'browser',
   ): Response {
     return {
       data: {
         ...payload,
-        content: this.srtToText(srt),
-        transcript: this.parseSubtitles(srt),
+        content,
+        transcript,
         source,
       },
     };
@@ -151,10 +149,17 @@ export default class VideoTranscriptService {
 
     const fileBase = `${dayjs().unix()}-${payload.id}-${payload.videoId}`;
 
-    /* 1️⃣ Try yt-dlp first */
+    /* 1️⃣ Try yt-dlp */
     try {
       const srt = await this.runYtDlp(url, fileBase);
-      return this.buildResponse(payload, srt, 'yt-dlp');
+      const transcript = this.parseSubtitles(srt);
+
+      return this.buildResponse(
+        payload,
+        transcript,
+        this.srtToText(srt),
+        'yt-dlp',
+      );
     } catch (err) {
       if (!shouldFallbackToBrowser(err)) {
         throw new UnprocessableEntryException(err.message);
@@ -163,19 +168,24 @@ export default class VideoTranscriptService {
 
     /* 2️⃣ Browser fallback */
     try {
-      const transcripts =
-        (await this.browserTranscript.extractTranscript(
-          payload.videoId as string,
-        )) ?? [];
+      const transcript = await this.browserTranscript.extractTranscript(
+        payload.videoId,
+      );
 
-      return {
-        data: {
-          ...payload,
-          content: transcripts.map((t) => t.text).join(' '),
-          transcripts,
-          source: 'browser',
-        },
-      };
+      if (!transcript || transcript.length === 0) {
+        throw new Error('Transcription not available');
+      }
+
+      return this.buildResponse(
+        payload,
+        transcript.map((t, i) => ({
+          id: i + 1,
+          timestamps: t.time ?? '',
+          message: t.text,
+        })),
+        transcript.map((t) => t.text).join(' '),
+        'browser',
+      );
     } catch (err) {
       throw new UnprocessableEntryException(err.message);
     }
