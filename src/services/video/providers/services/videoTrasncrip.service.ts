@@ -17,6 +17,35 @@ export default class VideoTrasncripService {
     this.ytdlp = new YTDlpWrap();
   }
 
+  private async parseSubtitles(str: string): Promise<Record<string, any>[]> {
+    const blocks = str.trim().split(/\n\s*\n/); // split by empty lines
+
+    const result: Record<string, any>[] = [];
+
+    for (const block of blocks) {
+      const lines = block
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean);
+
+      if (lines.length < 3) continue;
+
+      const id = Number(lines[0]);
+      const timestamps = lines[1];
+      const message = lines.slice(2).join(' ');
+
+      if (!Number.isNaN(id)) {
+        result.push({
+          id,
+          timestamps,
+          message,
+        });
+      }
+    }
+
+    return result;
+  }
+
   private async srtToText(srt) {
     return srt
       .split('\n')
@@ -56,9 +85,15 @@ export default class VideoTrasncripService {
       if (!fs.existsSync(srtPath))
         throw new UnprocessableEntryException('Transcription not available');
 
-      const transcript = await this.srtToText(fs.readFileSync(srtPath, 'utf8'));
-
-      return { data: { ...payload, transcript } };
+      return {
+        data: {
+          ...payload,
+          content: await this.srtToText(fs.readFileSync(srtPath, 'utf8')),
+          transcrip: await this.parseSubtitles(
+            fs.readFileSync(srtPath, 'utf8'),
+          ),
+        },
+      };
     } catch (err) {
       throw new UnprocessableEntryException(err.message);
     }
