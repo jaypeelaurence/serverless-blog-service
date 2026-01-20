@@ -1,4 +1,4 @@
-module.exports = {
+export default {
   apps: [
     {
       name: 'bnre-service-v2',
