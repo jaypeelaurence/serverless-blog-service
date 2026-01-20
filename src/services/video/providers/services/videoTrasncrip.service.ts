@@ -9,47 +9,111 @@ import dayjs from 'dayjs';
 import { VideoTranscriptionRequest } from 'services/video/requests';
 import YTDlpWrap from 'yt-dlp-wrap';
 
-@Injectable()
-export default class VideoTrasncripService {
-  private ytdlp: YTDlpWrap;
+import BrowserTranscriptService from './browserTranscript.service';
 
-  constructor() {
-    this.ytdlp =
-      process.env.APP_ENV === 'DEV'
-        ? new YTDlpWrap()
-        : new YTDlpWrap('/usr/local/bin/yt-dlp');
+/* =========================
+   Helpers
+========================= */
+
+function shouldFallbackToBrowser(err: Error): boolean {
+  const msg = err?.message ?? '';
+  return (
+    msg.includes('not a bot') ||
+    msg.includes('PO token') ||
+    msg.includes('n challenge') ||
+    msg.includes('Requested format is not available') ||
+    msg.includes('Transcription not available')
+  );
+}
+
+/* =========================
+   Service
+========================= */
+
+@Injectable()
+export default class VideoTranscriptService {
+  private readonly ytdlp: YTDlpWrap;
+  private readonly isDev = process.env.APP_ENV === 'DEV';
+
+  constructor(private readonly browserTranscript: BrowserTranscriptService) {
+    this.ytdlp = this.isDev
+      ? new YTDlpWrap()
+      : new YTDlpWrap('/usr/local/bin/yt-dlp');
   }
 
-  private async parseSubtitles(str: string): Promise<Record<string, any>[]> {
-    const blocks = str.trim().split(/\n\s*\n/); // split by empty lines
+  /* ---------- yt-dlp runner ---------- */
 
-    const result: Record<string, any>[] = [];
+  private async runYtDlp(url: string, fileBase: string): Promise<string> {
+    const outputTemplate = path.join(c.OUTPUT_DIR, `${fileBase}.%(ext)s`);
 
-    for (const block of blocks) {
-      const lines = block
-        .split('\n')
-        .map((l) => l.trim())
-        .filter(Boolean);
+    await this.ytdlp.execPromise([
+      url,
 
-      if (lines.length < 3) continue;
+      ...(this.isDev
+        ? [
+            '--skip-download',
+            '--write-auto-sub',
+            '--write-subs',
+            '--sub-lang',
+            'en',
+            '--convert-subs',
+            'srt',
+          ]
+        : [
+            '--js-runtimes',
+            'deno',
+            '--cookies',
+            '/home/ec2-user/cookies.txt',
 
-      const id = Number(lines[0]);
-      const timestamps = lines[1];
-      const message = lines.slice(2).join(' ');
+            '--skip-download',
+            '--write-auto-sub',
+            '--write-subs',
+            '--sub-lang',
+            'en',
+            '--convert-subs',
+            'srt',
+          ]),
 
-      if (!Number.isNaN(id)) {
-        result.push({
-          id,
-          timestamps,
-          message,
-        });
-      }
+      '-o',
+      outputTemplate,
+    ]);
+
+    const srtPath = path.join(c.OUTPUT_DIR, `${fileBase}.en.srt`);
+
+    if (!fs.existsSync(srtPath)) {
+      throw new Error('Transcription not available');
     }
 
-    return result;
+    return fs.readFileSync(srtPath, 'utf8');
   }
 
-  private async srtToText(srt) {
+  /* ---------- Parsing ---------- */
+
+  private parseSubtitles(srt: string) {
+    return srt
+      .trim()
+      .split(/\n\s*\n/)
+      .map((block) => {
+        const lines = block
+          .split('\n')
+          .map((l) => l.trim())
+          .filter(Boolean);
+
+        if (lines.length < 3) return null;
+
+        const id = Number(lines[0]);
+        if (Number.isNaN(id)) return null;
+
+        return {
+          id,
+          timestamps: lines[1],
+          message: lines.slice(2).join(' '),
+        };
+      })
+      .filter(Boolean);
+  }
+
+  private srtToText(srt: string): string {
     return srt
       .split('\n')
       .filter((l) => !/^\d+$/.test(l))
@@ -60,60 +124,56 @@ export default class VideoTrasncripService {
       .trim();
   }
 
+  /* ---------- Response ---------- */
+
+  private buildResponse(
+    payload: VideoTranscriptionRequest,
+    srt: string,
+    source: 'yt-dlp' | 'browser',
+  ): Response {
+    return {
+      data: {
+        ...payload,
+        content: this.srtToText(srt),
+        transcript: this.parseSubtitles(srt),
+        source,
+      },
+    };
+  }
+
+  /* ---------- Public API ---------- */
+
   public async transcribeVideo(
     payload: VideoTranscriptionRequest,
   ): Promise<Response> {
+    const url =
+      payload.videoUrl ?? `https://www.youtube.com/watch?v=${payload.videoId}`;
+
+    const fileBase = `${dayjs().unix()}-${payload.id}-${payload.videoId}`;
+
+    /* 1️⃣ Try yt-dlp first */
     try {
-      const url =
-        payload?.videoUrl ??
-        `https://www.youtube.com/watch?v=${payload?.videoId}`;
+      const srt = await this.runYtDlp(url, fileBase);
+      return this.buildResponse(payload, srt, 'yt-dlp');
+    } catch (err) {
+      if (!shouldFallbackToBrowser(err)) {
+        throw new UnprocessableEntryException(err.message);
+      }
+    }
 
-      const fileName = `${dayjs().unix()}-${payload.id}-${payload?.videoId}`;
-
-      await this.ytdlp.execPromise([
-        url,
-        ...(process.env.APP_ENV === 'DEV'
-          ? [
-              '--skip-download',
-              '--write-auto-sub',
-              '--write-subs',
-              '--sub-lang',
-              'en',
-              '--convert-subs',
-              'srt',
-              '-o',
-            ]
-          : [
-              '--js-runtimes',
-              'deno',
-              '--cookies',
-              '/home/ec2-user/cookies.txt',
-
-              '--skip-download',
-              '--write-auto-sub',
-              '--write-subs',
-              '--sub-lang',
-              'en',
-              '--convert-subs',
-              'srt',
-
-              '-o',
-            ]),
-        path.join(c.OUTPUT_DIR, `${fileName}.%(ext)s`),
-      ]);
-
-      const srtPath = path.join(c.OUTPUT_DIR, `${fileName}.en.srt`);
-
-      if (!fs.existsSync(srtPath))
-        throw new UnprocessableEntryException('Transcription not available');
+    /* 2️⃣ Browser fallback */
+    try {
+      const transcripts =
+        (await this.browserTranscript.extractTranscript(
+          payload.videoId as string,
+        )) ?? [];
 
       return {
         data: {
           ...payload,
-          content: await this.srtToText(fs.readFileSync(srtPath, 'utf8')),
-          transcript: await this.parseSubtitles(
-            fs.readFileSync(srtPath, 'utf8'),
-          ),
+          content: transcripts.map((t) => t.text).join(' '),
+          transcripts,
+          source: 'browser',
         },
       };
     } catch (err) {
