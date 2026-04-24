@@ -12,7 +12,6 @@ export default class VideoDetailsService {
 
     const url = payload.videoUrl ?? '';
     const match = url.match(
-      // eslint-disable-next-line max-len
       /(?:youtube\.com\/(?:watch\?v=|embed\/|v\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/,
     );
 
