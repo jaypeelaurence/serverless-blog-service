@@ -1,5 +1,6 @@
 import BrowserService from './browser.service';
 import BrowserTranscriptService from './browserTranscript.service';
+import VideoDetailsService from './videoDetails.service';
 import VideoDownloadService from './videoDownload.service';
 import VideoTrasncriptService from './videoTrasncrip.service';
 
@@ -8,6 +9,7 @@ export {
   BrowserService,
   BrowserTranscriptService,
   VideoDownloadService,
+  VideoDetailsService,
 };
 
 export default [
@@ -15,4 +17,5 @@ export default [
   VideoTrasncriptService,
   BrowserService,
   BrowserTranscriptService,
+  VideoDetailsService,
 ];
